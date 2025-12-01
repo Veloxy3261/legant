@@ -9,10 +9,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'models/cart_item.dart';
 import 'map_picker_page.dart';
+// --- TAMBAHAN IMPORT ---
+import 'services/notification_service.dart'; 
 
 class CheckoutPage extends StatefulWidget {
-  // Kita hanya menerima totalPrice dari halaman sebelumnya
-  // Data lain (cartItems, userId) akan diambil dari SharedPreferences agar lebih aman
   final double totalPrice;
 
   const CheckoutPage({
@@ -48,14 +48,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
   
   // --- STATE ALAMAT & ORDER ---
   final TextEditingController _addressController = TextEditingController();
-  final TextEditingController _namaController = TextEditingController(); // Tambahan controller nama
-  final TextEditingController _teleponController = TextEditingController(); // Tambahan controller telepon
+  final TextEditingController _namaController = TextEditingController(); 
+  final TextEditingController _teleponController = TextEditingController(); 
   
   String _shippingAddress = "";
   double? _latitude;
   double? _longitude;
   bool _isGettingLocation = false;
   bool _isSubmittingOrder = false;
+
+  // --- SERVICE NOTIFIKASI ---
+  final NotificationService _notificationService = NotificationService();
 
   // API Key
   final String _timezoneDBApiKey = 'LAOWKET96A7H';
@@ -77,6 +80,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
     // 2. Muat data API eksternal
     _fetchCurrencyRates();
     _fetchTimeByZone(_timezones[_selectedTimezoneKey]!);
+
+    // 3. Inisialisasi Notifikasi & Minta Izin
+    _notificationService.initNotification().then((_) {
+      _notificationService.requestPermissions();
+    });
   }
 
   @override
@@ -92,9 +100,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     final prefs = await SharedPreferences.getInstance();
     
     setState(() {
-      // Ambil User ID
       _userId = prefs.getString('userId');
-      // Ambil Cart Items
       final String? cartString = prefs.getString('cart_items');
       if (cartString != null) {
         final List<dynamic> cartJson = jsonDecode(cartString);
@@ -167,24 +173,16 @@ class _CheckoutPageState extends State<CheckoutPage> {
       MaterialPageRoute(builder: (context) => const MapPickerPage()),
     );
 
-    // 'result' di sini adalah LatLng object dari map_picker_page.dart yang baru
     if (result != null) {
-      // Cek tipe data result, jika LatLng (dari flutter_map/latlong2)
-      // Kita asumsikan result memiliki properti latitude & longitude
-      // Jika result adalah Map (dari kode lama), sesuaikan.
-      // Berdasarkan kode MapPickerPage terakhir saya, return-nya adalah LatLng object.
-      
       double lat = 0;
       double lng = 0;
       
-      // Menggunakan dynamic agar fleksibel (bisa LatLng atau Map)
       dynamic locationData = result;
       
       try {
          lat = locationData.latitude;
          lng = locationData.longitude;
       } catch (e) {
-         // Fallback jika returnnya Map
          if (result is Map) {
             lat = result['lat'];
             lng = result['lng'];
@@ -197,19 +195,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
         _addressController.text = "Lokasi terpilih: $lat, $lng";
       });
       
-      // Dapatkan alamat teksnya
       await _getAddressFromCoordinates(lat, lng);
     }
   }
 
-  // --- 3. LOGIKA SUBMIT ORDER ---
+  // --- 3. LOGIKA SUBMIT ORDER (DENGAN NOTIFIKASI) ---
   Future<void> _submitOrder() async {
     if (_addressController.text.isEmpty) {
       _showMessage('Alamat pengiriman wajib diisi.', isError: true);
       return;
     }
     
-    // Gunakan input manual jika belum ada alamat dari GPS
     if (_shippingAddress.isEmpty) {
       _shippingAddress = _addressController.text;
     }
@@ -217,12 +213,11 @@ class _CheckoutPageState extends State<CheckoutPage> {
     setState(() { _isSubmittingOrder = true; });
 
     try {
-      // Siapkan items untuk JSON (gunakan model Helm baru)
       List<Map<String, dynamic>> itemsForJson = _cartItems.map((item) {
         return {
-          'helm_id': item.helm.id, // Akses ID helm
+          'helm_id': item.helm.id,
           'quantity': item.quantity,
-          'price': item.helm.harga, // Akses harga helm
+          'price': item.helm.harga,
         };
       }).toList();
 
@@ -231,8 +226,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'user_id': int.tryParse(_userId ?? '0'),
-          'nama_penerima': _namaController.text, // Kirim nama
-          'telepon': _teleponController.text, // Kirim telepon
+          'nama_penerima': _namaController.text,
+          'telepon': _teleponController.text,
           'shipping_address': _shippingAddress,
           'lat': _latitude,
           'lng': _longitude,
@@ -244,16 +239,30 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
       final dataOrder = json.decode(responseOrder.body);
 
+      // Logika Sukses (Baik dari API maupun Simulasi)
       if (dataOrder['status'] == 'success') {
         await _clearCart();
+        
+        // --- TAMPILKAN NOTIFIKASI SUKSES ---
+        await _notificationService.showNotification(
+          title: 'Pesanan Berhasil Dibuat!',
+          body: 'Hai ${_namaController.text}, pesanan helm Anda sedang diproses oleh Legant.',
+        );
+
         _showMessage('Pesanan berhasil dibuat!');
         if (mounted) {
           Navigator.popUntil(context, (route) => route.isFirst);
         }
       } else {
-        // Fallback jika API belum siap, tetap sukseskan di UI (Simulasi)
-        // throw Exception(dataOrder['message'] ?? 'Gagal membuat pesanan');
+        // Fallback Simulasi jika API error/belum siap
         await _clearCart();
+        
+        // --- TAMPILKAN NOTIFIKASI SIMULASI ---
+        await _notificationService.showNotification(
+          title: 'Pesanan Diterima (Mode Simulasi)',
+          body: 'Terima kasih ${_namaController.text}, pesanan Anda telah kami terima.',
+        );
+
          _showMessage('Pesanan berhasil dibuat! (Simulasi)');
          if (mounted) {
           Navigator.popUntil(context, (route) => route.isFirst);
@@ -271,13 +280,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('cart_items');
-      // Opsional: Panggil API clear cart juga
     } catch (e) {
       debugPrint("Gagal clear cart: $e");
     }
   }
 
-  // --- 4. LOGIKA API EXTERNAL (Waktu & Mata Uang) ---
+  // --- 4. LOGIKA API EXTERNAL ---
   final Map<String, String> _timezones = {
     'WIB': 'Asia/Jakarta', 'WITA': 'Asia/Makassar', 'WIT': 'Asia/Jayapura', 'London': 'Europe/London', 'Tokyo': 'Asia/Tokyo',
   };
@@ -372,7 +380,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
               padding: const EdgeInsets.all(16.0),
               child: Column(
                 children: [
-                  // --- KONTEN NOTA (Desain Asli Anda) ---
                   Container(
                     padding: const EdgeInsets.all(20.0),
                     decoration: BoxDecoration(
@@ -389,14 +396,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         const SizedBox(height: 10),
                         Divider(color: CheckoutPage.secondaryColor, thickness: 2),
                         
-                        // Input Tambahan: Nama & Telepon
                         _buildSectionHeader('Data Penerima'),
                         _buildTextField(_namaController, 'Nama Lengkap', Icons.person),
                         const SizedBox(height: 10),
                         _buildTextField(_teleponController, 'Nomor Telepon', Icons.phone, isNumber: true),
                         const SizedBox(height: 16),
 
-                        // Input Alamat & GPS
                         _buildSectionHeader('Alamat Pengiriman'),
                         TextField(
                           controller: _addressController,
@@ -416,7 +421,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         ),
                         const SizedBox(height: 12),
                         
-                        // --- TOMBOL GPS & PETA ---
                         Row(
                           children: [
                             Expanded(
@@ -448,7 +452,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
                             ),
                           ],
                         ),
-                        // --- AKHIR TOMBOL GPS ---
 
                         Divider(color: CheckoutPage.secondaryColor, thickness: 2, height: 30),
                         
@@ -496,7 +499,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
             ),
           ),
           
-          // --- TOMBOL KONFIRMASI ---
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: SizedBox(
@@ -522,7 +524,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
     );
   }
 
-  // --- Widget Helper ---
   Widget _buildTextField(TextEditingController controller, String label, IconData icon, {bool isNumber = false}) {
     return TextField(
       controller: controller,
