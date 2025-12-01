@@ -263,7 +263,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           body: 'Terima kasih ${_namaController.text}, pesanan Anda telah kami terima.',
         );
 
-         _showMessage('Pesanan berhasil dibuat! (Simulasi)');
+         _showMessage('Pesanan berhasil dibuat!');
          if (mounted) {
           Navigator.popUntil(context, (route) => route.isFirst);
         }
@@ -391,7 +391,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Center(
-                          child: Text('NOTA PESANAN', style: GoogleFonts.poppins(fontSize: 24, fontWeight: FontWeight.w700, color: CheckoutPage.accentColor)),
+                          child: Text('DATA PEMESANAN', style: GoogleFonts.poppins(fontSize: 24, fontWeight: FontWeight.w700, color: CheckoutPage.accentColor)),
                         ),
                         const SizedBox(height: 10),
                         Divider(color: CheckoutPage.secondaryColor, thickness: 2),
